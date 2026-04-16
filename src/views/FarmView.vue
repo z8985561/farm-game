@@ -74,7 +74,30 @@
           <template v-if="getCropAtCell(cellIdx)">
             <div class="crop-in-cell" :class="{ ready: getCropAtCell(cellIdx)!.isReady, sick: getCropAtCell(cellIdx)!.hp < 40 }">
               <div class="crop-emoji">{{ getCropEmoji(getCropAtCell(cellIdx)!) }}</div>
-              <div v-if="getCropAtCell(cellIdx)!.isReady" class="ready-badge">收!</div>
+              <!-- 成熟时显示采集手 -->
+              <button
+                v-if="getCropAtCell(cellIdx)!.isReady"
+                class="action-btn harvest-btn"
+                @click.stop="handleHarvestClick(cellIdx)"
+              >
+                🖐️
+              </button>
+              <!-- 缺水时显示浇水按钮 -->
+              <button
+                v-else-if="isCropThirsty(getCropAtCell(cellIdx)!)"
+                class="action-btn water-btn"
+                @click.stop="handleWaterClick(cellIdx)"
+              >
+                💧
+              </button>
+              <!-- 缺肥时显示施肥按钮 -->
+              <button
+                v-else-if="isCropNeedFert(getCropAtCell(cellIdx)!)"
+                class="action-btn fert-btn"
+                @click.stop="handleFertClick(cellIdx)"
+              >
+                🧪
+              </button>
               <div class="hp-bar">
                 <div class="hp-fill" :style="{ width: getCropAtCell(cellIdx)!.hp + '%', background: hpColor(getCropAtCell(cellIdx)!.hp) }"></div>
               </div>
@@ -295,36 +318,82 @@ function unlockPlot(idx: number) {
   }
 }
 
+function handleHarvestClick(cellIdx: number) {
+  const crop = getCropAtCell(cellIdx)
+  if (!crop || !crop.isReady) return
+  const earned = store.harvestCrop(crop.id)
+  if (earned > 0) {
+    spawnCoinAnim(cellIdx, earned)
+  }
+}
+
+function handleWaterClick(cellIdx: number) {
+  const crop = getCropAtCell(cellIdx)
+  if (!crop) return
+  store.waterCrop(crop.id)
+}
+
+function handleFertClick(cellIdx: number) {
+  const crop = getCropAtCell(cellIdx)
+  if (!crop) return
+  const ok = store.fertilizeCrop(crop.id)
+  if (!ok) alert('背包里没有肥料！去商店购买吧')
+}
+
+function isCropThirsty(crop: PlantedCrop): boolean {
+  if (crop.isReady) return false
+  const cropType = getCropById(crop.cropTypeId)
+  if (!cropType) return false
+  const waterIntervalMs = 60 * 1000 * (6 - cropType.waterNeeds) * 2
+  return Date.now() - crop.wateredAt > waterIntervalMs
+}
+
+function isCropNeedFert(crop: PlantedCrop): boolean {
+  if (crop.isReady) return false
+  return crop.fertilizedAt === 0
+}
+
 function handleCellClick(cellIdx: number) {
   if (!plots.value[activePlot.value].unlocked) return
 
+  // 种植模式：点击空地弹出种子选择
   if (activeTool.value === 'plant') {
     const occupied = plots.value[activePlot.value].cells[cellIdx]
-    if (occupied) return
+    if (occupied) {
+      // 点击有作物的格子，智能操作
+      const crop = getCropAtCell(cellIdx)
+      if (!crop) return
+      smartAction(cellIdx, crop)
+      return
+    }
     pendingCellIdx.value = cellIdx
     showSeedPicker.value = true
     return
   }
 
+  // 其他工具模式保持原有逻辑
   const crop = getCropAtCell(cellIdx)
   if (!crop) return
 
-  if (activeTool.value === 'harvest' && crop.isReady) {
+  smartAction(cellIdx, crop)
+}
+
+function smartAction(cellIdx: number, crop: PlantedCrop) {
+  // 成熟 → 收获
+  if (crop.isReady) {
     const earned = store.harvestCrop(crop.id)
-    if (earned > 0) {
-      spawnCoinAnim(cellIdx, earned)
-    }
+    if (earned > 0) spawnCoinAnim(cellIdx, earned)
     return
   }
-
-  if (activeTool.value === 'water') {
+  // 缺水 → 浇水
+  if (isCropThirsty(crop)) {
     store.waterCrop(crop.id)
     return
   }
-
-  if (activeTool.value === 'fertilize') {
+  // 缺肥 → 施肥
+  if (isCropNeedFert(crop)) {
     const ok = store.fertilizeCrop(crop.id)
-    if (!ok) alert('背包里没有肥料！')
+    if (!ok) alert('背包里没有肥料！去商店购买吧')
     return
   }
 }
@@ -600,16 +669,61 @@ onMounted(() => {
   gap: 2px;
 }
 .crop-emoji { font-size: 2rem; line-height: 1; }
-.ready-badge {
+
+/* 操作按钮（采集/浇水/施肥） */
+.action-btn {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  background: #FFD700;
-  color: #333;
-  font-size: 0.6rem;
-  padding: 1px 4px;
-  border-radius: 6px;
-  font-weight: bold;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  cursor: pointer;
+  z-index: 5;
+  padding: 0;
+  line-height: 1;
+  animation: actionBounce 1.2s ease-in-out infinite;
+}
+.action-btn:active {
+  transform: translateX(-50%) scale(0.85);
+}
+
+/* 采集手 - 金色 */
+.harvest-btn {
+  border: 2px solid #FFD700;
+  background: linear-gradient(135deg, #fff8dc, #ffe066);
+  box-shadow: 0 2px 8px rgba(255, 215, 0, 0.5);
+}
+
+/* 浇水 - 蓝色 */
+.water-btn {
+  border: 2px solid #42a5f5;
+  background: linear-gradient(135deg, #e3f2fd, #bbdefb);
+  box-shadow: 0 2px 8px rgba(66, 165, 245, 0.5);
+  animation-name: waterShake;
+}
+
+/* 施肥 - 紫色 */
+.fert-btn {
+  border: 2px solid #ab47bc;
+  background: linear-gradient(135deg, #f3e5f5, #e1bee7);
+  box-shadow: 0 2px 8px rgba(171, 71, 188, 0.5);
+}
+
+@keyframes actionBounce {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-4px); }
+}
+
+@keyframes waterShake {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  25% { transform: translateX(-50%) translateY(-3px) rotate(-5deg); }
+  75% { transform: translateX(-50%) translateY(-3px) rotate(5deg); }
 }
 .hp-bar {
   width: 80%;

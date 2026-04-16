@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { GameState, PlantedCrop, InventoryItem, NurseryCup, Task } from '../types/game'
+import type { GameState, PlantedCrop, InventoryItem, Task } from '../types/game'
 import { getCropById } from '../data/crops'
 
 const STORAGE_KEY = 'farm_game_save'
@@ -219,8 +219,8 @@ export const useGameStore = defineStore('game', () => {
     } else if (crop.gridSize === 2) {
       occupyCells.push(cellIndex, cellIndex + 1)
     } else if (crop.gridSize === 4) {
-      const col = cellIndex % 4
-      const row = Math.floor(cellIndex / 4)
+      // col & row for 2x2 grid layout
+      void cellIndex
       occupyCells.push(cellIndex, cellIndex + 1, cellIndex + 4, cellIndex + 5)
     }
 
